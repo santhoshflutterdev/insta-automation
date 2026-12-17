@@ -1,0 +1,340 @@
+{
+  "name": "AquaPure - Optional WhatsApp Status Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "id": "06ac5198-694b-4ab1-8683-adcd8c8341a7",
+      "name": "Schedule Trigger (9:15 AM IST)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        100,
+        200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "f7d12881-08df-4f80-a3ac-b97c536f6ddc",
+      "name": "Manual Test Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Posting History",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "a2c08743-5160-49e4-ba6f-6b2b2bf82bca",
+      "name": "Read Posting History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        360,
+        280
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst istString = now.toLocaleString('en-CA', { timeZone: 'Asia/Kolkata', hour12: false });\nconst [today] = istString.split(', ');\n\nconst rows = $input.all().map(i => i.json);\nconst todaysPost = rows.find(r => {\n  const rDate = String(r['Posting Date'] || '').trim();\n  const rStatus = String(r['Execution Status'] || '').trim();\n  return rDate === today && (rStatus === 'Published' || rStatus === 'Dry-Run Published') && r['AI Image URL'];\n});\n\nif (!todaysPost) {\n  return [{ json: { readyForWhatsApp: false, postingDate: today } }];\n}\n\nconst fullCaption = `${todaysPost['Product Name']}\\n\\n${todaysPost['AI Caption'] || ''}\\n\\n${todaysPost['Hashtags'] || ''}`.trim();\n\nreturn [{\n  json: {\n    readyForWhatsApp: true,\n    postingDate: today,\n    productId: todaysPost['Product ID'],\n    productName: todaysPost['Product Name'],\n    aiImageUrl: todaysPost['AI Image URL'],\n    fullCaption\n  }\n}];"
+      },
+      "id": "d9c79767-747a-4a70-a5ca-eff7a452d7a6",
+      "name": "Find Today's Published Post",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c8a4ff2a-3376-4c01-a752-3a493260a05c",
+              "leftValue": "={{ $json.readyForWhatsApp }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "93742401-38d2-47de-982f-83d4a08c6387",
+      "name": "IF Today's Post Ready",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        820,
+        280
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "368a5a1d-f26d-486d-9837-36dfa274f33a",
+      "name": "No Post Today - Skip",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.WAHA_BASE_URL || 'http://waha:3000' }}/api/sessions/{{ $env.WAHA_SESSION || 'default' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{ $env.WAHA_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "28c053f7-2b42-4ed5-9273-9ea755a41f16",
+      "name": "Check WAHA Session Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1060,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "6d2d3213-5643-4a24-9c76-ef9496c91971",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "WORKING",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c53173e6-f3c8-43ed-8ba3-6b0f09ef2fd9",
+      "name": "IF WAHA Session Working",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1280,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WAHA_BASE_URL || 'http://waha:3000' }}/api/{{ $env.WAHA_SESSION || 'default' }}/status/image",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{ $env.WAHA_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ file: { mimetype: 'image/jpeg', url: $('Find Today\\'s Published Post').first().json.aiImageUrl }, caption: $('Find Today\\'s Published Post').first().json.fullCaption }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "438acdb3-9b9f-4539-9570-b2fe40f47e43",
+      "name": "Publish WhatsApp Image Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1520,
+        260
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFICATION_WEBHOOK_URL }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "=AquaPure WhatsApp Status Alert\n\nWAHA session is disconnected (status: {{ $json.status }}). Please scan QR code at http://localhost:3000/dashboard.",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "cb924cda-b024-4d2a-9e16-a45df7fa4de9",
+      "name": "Alert Disconnected WAHA Session",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1520,
+        440
+      ],
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (9:15 AM IST)": {
+      "main": [
+        [
+          {
+            "node": "Read Posting History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Posting History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Posting History": {
+      "main": [
+        [
+          {
+            "node": "Find Today's Published Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Today's Published Post": {
+      "main": [
+        [
+          {
+            "node": "IF Today's Post Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Today's Post Ready": {
+      "main": [
+        [
+          {
+            "node": "Check WAHA Session Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Post Today - Skip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check WAHA Session Status": {
+      "main": [
+        [
+          {
+            "node": "IF WAHA Session Working",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF WAHA Session Working": {
+      "main": [
+        [
+          {
+            "node": "Publish WhatsApp Image Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Disconnected WAHA Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "tags": [
+    {
+      "name": "AquaPure"
+    },
+    {
+      "name": "WhatsApp"
+    }
+  ]
+}

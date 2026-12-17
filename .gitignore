@@ -1,0 +1,21 @@
+# Secrets and environment files
+.env
+.env.local
+config/credentials.json
+*.pem
+*.key
+
+# Local n8n / WAHA runtime data
+n8n_data/
+waha_sessions/
+tmp/
+*.log
+
+# Generated test artifacts
+scripts/output/
+*.jpg
+*.png
+!docs/*.png
+
+# OS files
+.DS_Store

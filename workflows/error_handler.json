@@ -1,0 +1,203 @@
+{
+  "name": "AquaPure - Error Handler & Alerts",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "e7eb0fb9-68a9-45fa-9aeb-3156e478a09b",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        140,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const err = $input.first().json;\nconst now = new Date();\nconst istString = now.toLocaleString('en-CA', { timeZone: 'Asia/Kolkata', hour12: false });\nconst [postingDate, postingTime] = istString.split(', ');\n\nconst workflowName = err.workflow?.name || 'AquaPure Automation';\nconst executionId = err.execution?.id || `ERR-${Date.now()}`;\nconst failedNode = err.execution?.lastNodeExecuted || 'Unknown Node';\nconst errorMessage = err.execution?.error?.message || 'Unknown workflow error';\n\nreturn [{\n  json: {\n    executionId: `ERR-${executionId}`,\n    postingDate,\n    postingTime: postingTime || '09:00:00',\n    workflowName,\n    failedNode,\n    errorMessage,\n    alertText: `AquaPure Automation FAILED\\n\\nWorkflow: ${workflowName}\\nNode: ${failedNode}\\nDate: ${postingDate} ${postingTime || ''}\\nError: ${errorMessage}`\n  }\n}];"
+      },
+      "id": "2b9418da-76b7-4f2d-a25a-5b3262db56a5",
+      "name": "Format Error Details",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        380,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Posting History",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Execution ID": "={{ $json.executionId }}",
+            "Posting Date": "={{ $json.postingDate }}",
+            "Posting Time": "={{ $json.postingTime }}",
+            "Execution Status": "Failed",
+            "Error Message": "=[{{ $json.failedNode }}] {{ $json.errorMessage }}",
+            "Retry Count": "3"
+          },
+          "schema": [
+            {
+              "id": "Execution ID",
+              "displayName": "Execution ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Posting Date",
+              "displayName": "Posting Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Posting Time",
+              "displayName": "Posting Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Execution Status",
+              "displayName": "Execution Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Error Message",
+              "displayName": "Error Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Retry Count",
+              "displayName": "Retry Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0bb1b83c-6a00-47e1-8a37-5b3ca101a822",
+      "name": "Log Failure to Posting History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        620,
+        260
+      ],
+      "continueOnFail": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFICATION_WEBHOOK_URL }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "={{ $('Format Error Details').first().json.alertText }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "77b3a430-ff81-455f-8538-800582d14831",
+      "name": "Send Failure Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        860,
+        260
+      ],
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error Details": {
+      "main": [
+        [
+          {
+            "node": "Log Failure to Posting History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Failure to Posting History": {
+      "main": [
+        [
+          {
+            "node": "Send Failure Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "tags": [
+    {
+      "name": "AquaPure"
+    },
+    {
+      "name": "ErrorHandler"
+    }
+  ]
+}

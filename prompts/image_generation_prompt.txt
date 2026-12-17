@@ -1,0 +1,16 @@
+Create a photorealistic premium commercial product photograph of {{Product Name}} ({{Category}}) by {{Brand}}.
+
+Visual Details:
+- Product Appearance: {{Category-specific visual description}}
+- Key Features Highlighted Visually: {{Features}}
+- Color Palette: Modern white and aqua blue accents, sleek brushed metallic or matte finish
+- Setting: Contemporary Indian kitchen countertop or clean minimalist studio pedestal
+- Lighting: Professional soft studio lighting, crisp highlights, natural soft shadows
+- Atmosphere: Realistic subtle water droplets, fresh clean composition, luxury home appliance advertisement
+- Quality: Sharp details, 8k commercial product photography, DSLR 85mm lens look
+
+Technical Constraints:
+- Square 1:1 Instagram composition (1080x1080)
+- Centered product with generous breathing room
+- No unrelated objects, no people, no hands
+- No watermark, no logos overlaid, no distorted or garbled text

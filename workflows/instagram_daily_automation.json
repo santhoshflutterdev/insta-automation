@@ -1,0 +1,1156 @@
+{
+  "name": "AquaPure - Daily Instagram AI Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "6ecc5130-1602-4fb4-9dc5-29f2f8c57e4e",
+      "name": "Schedule Trigger (9 AM IST)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        100,
+        200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "dc3a9d73-87c0-41ed-893d-469df342bf1b",
+      "name": "Manual Test Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Products",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "55f5c9f7-9dcc-4e93-8c98-dd5fd0ff3422",
+      "name": "Read Products Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        360,
+        280
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Posting History",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "b5089947-234b-4f11-90d2-9970c374ba2d",
+      "name": "Read Posting History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        580,
+        280
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst istString = now.toLocaleString('en-CA', { timeZone: 'Asia/Kolkata', hour12: false });\nconst [datePart, timePart] = istString.split(', ');\nconst today = datePart;\nconst currentTime = timePart || '09:00:00';\n\nconst products = $('Read Products Sheet').all().map(i => i.json);\nlet history = [];\ntry {\n  history = $('Read Posting History').all().map(i => i.json);\n} catch (e) {\n  history = [];\n}\n\n// Duplicate prevention: check if a post was already published today\nconst alreadyPosted = history.some(h => {\n  const hDate = String(h['Posting Date'] || '').trim();\n  const hStatus = String(h['Execution Status'] || '').trim();\n  return hDate === today && (hStatus === 'Published' || hStatus === 'Dry-Run Published');\n});\n\nif (alreadyPosted) {\n  return [{\n    json: {\n      alreadyPostedToday: true,\n      postingDate: today,\n      message: `Skipped: A product was already published today (${today}).`\n    }\n  }];\n}\n\n// Filter active products\nconst activeProducts = products.filter(p => {\n  const active = String(p['Active Status'] || '').trim().toUpperCase();\n  return active === 'TRUE' || active === '1' || active === 'YES';\n});\n\nif (activeProducts.length === 0) {\n  throw new Error('No active products found in Google Sheets (Active Status = TRUE).');\n}\n\n// Sort by lowest Posting Count, then oldest Last Posted Date, then Product ID\nactiveProducts.sort((a, b) => {\n  const countA = parseInt(a['Posting Count'] || '0', 10) || 0;\n  const countB = parseInt(b['Posting Count'] || '0', 10) || 0;\n  if (countA !== countB) return countA - countB;\n\n  const dateA = String(a['Last Posted Date'] || '1970-01-01');\n  const dateB = String(b['Last Posted Date'] || '1970-01-01');\n  if (dateA !== dateB) return dateA.localeCompare(dateB);\n\n  return String(a['Product ID'] || '').localeCompare(String(b['Product ID'] || ''));\n});\n\nconst selected = activeProducts[0];\nconst executionId = `AQ-EXEC-${today.replace(/-/g, '')}-${currentTime.replace(/:/g, '')}`;\nconst currentCount = parseInt(selected['Posting Count'] || '0', 10) || 0;\n\nreturn [{\n  json: {\n    alreadyPostedToday: false,\n    executionId,\n    postingDate: today,\n    postingTime: currentTime,\n    productId: selected['Product ID'],\n    productName: selected['Product Name'],\n    category: selected['Category'],\n    brand: selected['Brand'] || 'AquaPure',\n    price: selected['Price'],\n    description: selected['Description'],\n    features: selected['Features'],\n    baseImagePrompt: selected['Image Prompt'] || '',\n    previousPostingCount: currentCount,\n    nextPostingCount: currentCount + 1\n  }\n}];"
+      },
+      "id": "78d5f8d3-5211-44cf-823a-1ff2f17b0298",
+      "name": "Select Eligible Product",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "4f066584-df3c-47f0-b6f0-dbf5c10cccfc",
+              "leftValue": "={{ $json.alreadyPostedToday }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7c607ec2-c73b-4b76-b8de-f451eef4dbfd",
+      "name": "IF Already Posted Today",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1020,
+        280
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "38438844-f5cd-45af-8184-4a9cfb2da3aa",
+      "name": "Skip Duplicate Post",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1260,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Posting History",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Execution ID": "={{ $json.executionId }}",
+            "Product ID": "={{ $json.productId }}",
+            "Product Name": "={{ $json.productName }}",
+            "Posting Date": "={{ $json.postingDate }}",
+            "Posting Time": "={{ $json.postingTime }}",
+            "Execution Status": "Pending",
+            "Retry Count": "0"
+          },
+          "schema": [
+            {
+              "id": "Execution ID",
+              "displayName": "Execution ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Product ID",
+              "displayName": "Product ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Product Name",
+              "displayName": "Product Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Posting Date",
+              "displayName": "Posting Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Posting Time",
+              "displayName": "Posting Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Execution Status",
+              "displayName": "Execution Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Retry Count",
+              "displayName": "Retry Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f9ef4147-83d1-4713-a22a-3301d0aba45c",
+      "name": "Log Pending Execution",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1260,
+        340
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $('Select Eligible Product').first().json;\n\nconst imagePrompt = item.baseImagePrompt && item.baseImagePrompt.length > 20\n  ? item.baseImagePrompt\n  : `Create a photorealistic premium commercial product photograph of ${item.productName} (${item.category}) by ${item.brand}. Modern white and aqua blue body, contemporary Indian kitchen background, professional soft studio lighting, natural shadows, realistic water droplets, clean composition, luxury home appliance advertisement, sharp details, square 1:1 Instagram composition, no unrelated objects, no people, no watermark, no distorted text.`;\n\nconst captionSystemPrompt = `You are a professional Instagram marketing expert working for AquaPure, an Indian water purifier brand.\n\nGenerate an engaging Instagram caption for the provided product:\n- Product Name: ${item.productName}\n- Category: ${item.category}\n- Brand: ${item.brand}\n- Price: \u20b9${item.price}\n- Description: ${item.description}\n- Verified Features: ${item.features}\n\nRequirements:\n- Attractive opening sentence\n- Mention the product name\n- Mention the correct product price in INR (\u20b9${item.price})\n- Highlight verified product features\n- Include a clear call to action\n- Use 2 to 4 relevant emojis\n- Generate exactly 5 relevant hashtags\n- Keep the caption between 40 and 80 words\n- Use natural professional English\n- Avoid unsupported health and performance claims\n- Do not invent discounts or product features\n- Return ONLY valid JSON in this exact structure:\n{\n  \"caption\": \"Generated marketing caption\",\n  \"hashtags\": [\"#AquaPure\", \"#WaterPurifier\", \"#ROWaterPurifier\", \"#HomeAppliances\", \"#ModernKitchen\"]\n}`;\n\nreturn [{\n  json: {\n    ...item,\n    imagePrompt,\n    encodedImagePrompt: encodeURIComponent(imagePrompt),\n    captionSystemPrompt\n  }\n}];"
+      },
+      "id": "9d7d4728-348e-47ba-916c-984693f04a70",
+      "name": "Build Image & Caption Prompts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://gen.pollinations.ai/image/{{ $json.encodedImagePrompt }}?width=1080&height=1080&nologo=true&model=flux",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.POLLINATIONS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "41b47cb5-42c3-4543-a674-b3581ef9a611",
+      "name": "Generate AI Product Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1700,
+        340
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "const binaryData = $input.first().binary;\nif (!binaryData || !binaryData.data) {\n  throw new Error('AI Image Generation failed: No binary image data received.');\n}\nconst mimeType = binaryData.data.mimeType || '';\nif (!mimeType.startsWith('image/')) {\n  throw new Error(`Invalid generated file type: ${mimeType}. Expected image/jpeg or image/png.`);\n}\nconst meta = $('Build Image & Caption Prompts').first().json;\nreturn [{\n  json: {\n    ...meta,\n    generatedImageMime: mimeType,\n    generatedImageFileName: `${meta.productId}_${meta.postingDate}.jpg`\n  },\n  binary: binaryData\n}];"
+      },
+      "id": "0da5fa8c-0b6a-435d-982e-ce15fb27c313",
+      "name": "Validate Generated Image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.cloudinary.com/v1_1/{{ $env.CLOUDINARY_CLOUD_NAME }}/image/upload",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "parameterType": "formData",
+              "name": "upload_preset",
+              "value": "={{ $env.CLOUDINARY_UPLOAD_PRESET }}"
+            },
+            {
+              "parameterType": "formData",
+              "name": "folder",
+              "value": "AquaPure"
+            },
+            {
+              "parameterType": "formData",
+              "name": "public_id",
+              "value": "={{ $json.productId }}_{{ $json.postingDate }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "10d70955-6d70-44a8-a389-dee3fbb6564e",
+      "name": "Upload Image to Cloudinary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2140,
+        340
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json;\nconst imageUrl = res.secure_url || res.url;\nif (!imageUrl || !imageUrl.startsWith('https://')) {\n  throw new Error('Cloudinary upload failed: Missing valid HTTPS secure_url.');\n}\nconst meta = $('Validate Generated Image').first().json;\nreturn [{\n  json: {\n    ...meta,\n    aiImageUrl: imageUrl,\n    cloudinaryPublicId: res.public_id || ''\n  }\n}];"
+      },
+      "id": "e3a6f3a7-1590-444c-9758-5e7105670212",
+      "name": "Validate Cloudinary URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2360,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $env.GEMINI_MODEL || 'gemini-3.1-flash-lite' }}:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.captionSystemPrompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.7 } }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "c30af1bb-e797-43cd-ba84-cf2a94f2fa0f",
+      "name": "Generate AI Caption & Hashtags",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2580,
+        340
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json;\nconst meta = $('Validate Cloudinary URL').first().json;\n\nlet rawText = '';\nif (res.candidates && res.candidates[0] && res.candidates[0].content && res.candidates[0].content.parts) {\n  rawText = res.candidates[0].content.parts[0].text || '';\n} else if (res.choices && res.choices[0] && res.choices[0].message) {\n  rawText = res.choices[0].message.content || '';\n} else {\n  throw new Error('Unexpected AI API response structure: ' + JSON.stringify(res).slice(0, 300));\n}\n\n// Strip accidental markdown code fences if present\nconst cleaned = rawText.replace(/```json\\s*/gi, '').replace(/```\\s*/g, '').trim();\nlet parsed;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch (err) {\n  throw new Error('AI response is not valid JSON: ' + cleaned.slice(0, 200));\n}\n\nif (!parsed.caption || !Array.isArray(parsed.hashtags) || parsed.hashtags.length !== 5) {\n  throw new Error('AI JSON validation failed: must contain \"caption\" and exactly 5 \"hashtags\".');\n}\n\nconst hashtagsString = parsed.hashtags.map(h => h.startsWith('#') ? h : `#${h}`).join(' ');\nconst finalCaption = `${parsed.caption.trim()}\\n\\n${hashtagsString}`;\n\nreturn [{\n  json: {\n    ...meta,\n    aiCaption: parsed.caption.trim(),\n    hashtags: hashtagsString,\n    finalCaption\n  }\n}];"
+      },
+      "id": "401b159d-dcc5-4187-a196-a6745789d10e",
+      "name": "Parse & Validate AI Caption",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2800,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "14305457-ffa6-441f-a04f-229b11975c27",
+              "leftValue": "={{ String($env.DRY_RUN).toLowerCase() }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "54f714d5-7300-4056-b91b-a1762c585089",
+      "name": "IF Dry Run Mode",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3020,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $('Parse & Validate AI Caption').first().json;\nreturn [{\n  json: {\n    ...meta,\n    instagramMediaId: `DRY_RUN_${meta.executionId}`,\n    instagramPostUrl: `https://www.instagram.com/p/DRY_RUN_${meta.productId}/`,\n    executionStatus: 'Dry-Run Published',\n    isDryRun: true\n  }\n}];"
+      },
+      "id": "a25fb92c-eaec-434b-9913-e61df8566c96",
+      "name": "Simulate Instagram Publish",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3280,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $env.META_API_VERSION || 'v21.0' }}/{{ $env.INSTAGRAM_ACCOUNT_ID }}/media",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "image_url",
+              "value": "={{ $json.aiImageUrl }}"
+            },
+            {
+              "name": "caption",
+              "value": "={{ $json.finalCaption }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $env.INSTAGRAM_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "c90485e6-50d0-4265-97e5-f8158d0c9e25",
+      "name": "Create Instagram Media Container",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3280,
+        440
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "amount": 10,
+        "unit": "seconds"
+      },
+      "id": "c26ed077-1625-4bee-ace3-7e043cded208",
+      "name": "Wait for Media Processing",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3500,
+        440
+      ],
+      "webhookId": "8c5d6aa5-ce9c-4ef4-b556-e71ab90e5af0"
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.facebook.com/{{ $env.META_API_VERSION || 'v21.0' }}/{{ $json.id }}?fields=status_code,status&access_token={{ $env.INSTAGRAM_ACCESS_TOKEN }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "6b58f7bc-6006-40e4-a1be-2910237dd1a5",
+      "name": "Check Media Processing Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3720,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $env.META_API_VERSION || 'v21.0' }}/{{ $env.INSTAGRAM_ACCOUNT_ID }}/media_publish",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "creation_id",
+              "value": "={{ $('Create Instagram Media Container').first().json.id }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $env.INSTAGRAM_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "2a9cd61f-a03a-4b60-bf58-354675c5ab1c",
+      "name": "Publish Instagram Media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3940,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.facebook.com/{{ $env.META_API_VERSION || 'v21.0' }}/{{ $json.id }}?fields=id,permalink&access_token={{ $env.INSTAGRAM_ACCESS_TOKEN }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "ae3786f2-c1b5-4279-a355-ea66b37a31cf",
+      "name": "Get Instagram Post Permalink",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4160,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const igRes = $input.first().json;\nconst meta = $('Parse & Validate AI Caption').first().json;\nif (!igRes.id) {\n  throw new Error('Instagram post published but no media ID was returned.');\n}\nreturn [{\n  json: {\n    ...meta,\n    instagramMediaId: igRes.id,\n    instagramPostUrl: igRes.permalink || `https://www.instagram.com/`,\n    executionStatus: 'Published',\n    isDryRun: false\n  }\n}];"
+      },
+      "id": "ee7506c6-e862-4cc0-a447-11cf6139690a",
+      "name": "Format Live Publish Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4380,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Products",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "Product ID"
+          ],
+          "value": {
+            "Product ID": "={{ $json.productId }}",
+            "Last Posted Date": "={{ $json.postingDate }}",
+            "Posting Count": "={{ $json.nextPostingCount }}",
+            "Instagram Media ID": "={{ $json.instagramMediaId }}",
+            "Instagram Post URL": "={{ $json.instagramPostUrl }}",
+            "Generated Image URL": "={{ $json.aiImageUrl }}",
+            "Generated Caption": "={{ $json.finalCaption }}",
+            "Posting Status": "={{ $json.executionStatus }}"
+          },
+          "schema": [
+            {
+              "id": "Product ID",
+              "displayName": "Product ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Last Posted Date",
+              "displayName": "Last Posted Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Posting Count",
+              "displayName": "Posting Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Instagram Media ID",
+              "displayName": "Instagram Media ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Instagram Post URL",
+              "displayName": "Instagram Post URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Generated Image URL",
+              "displayName": "Generated Image URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Generated Caption",
+              "displayName": "Generated Caption",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Posting Status",
+              "displayName": "Posting Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b6daefd1-975a-4e2f-8157-92534428a632",
+      "name": "Update Products Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4640,
+        320
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Posting History",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "Execution ID"
+          ],
+          "value": {
+            "Execution ID": "={{ $('Select Eligible Product').first().json.executionId }}",
+            "AI Image URL": "={{ $('Validate Cloudinary URL').first().json.aiImageUrl }}",
+            "AI Caption": "={{ $('Parse & Validate AI Caption').first().json.aiCaption }}",
+            "Hashtags": "={{ $('Parse & Validate AI Caption').first().json.hashtags }}",
+            "Instagram Media ID": "={{ $('Update Products Sheet').first().json['Instagram Media ID'] }}",
+            "Instagram Post URL": "={{ $('Update Products Sheet').first().json['Instagram Post URL'] }}",
+            "Execution Status": "={{ $('Update Products Sheet').first().json['Posting Status'] }}"
+          },
+          "schema": [
+            {
+              "id": "Execution ID",
+              "displayName": "Execution ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "AI Image URL",
+              "displayName": "AI Image URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "AI Caption",
+              "displayName": "AI Caption",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Hashtags",
+              "displayName": "Hashtags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Instagram Media ID",
+              "displayName": "Instagram Media ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Instagram Post URL",
+              "displayName": "Instagram Post URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Execution Status",
+              "displayName": "Execution Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "883a1e89-5fa2-4f03-9b7f-f9466b14e2b7",
+      "name": "Update Posting History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        4880,
+        320
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFICATION_WEBHOOK_URL }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/plain",
+        "body": "=AquaPure Automation Successful\n\nProduct: {{ $('Select Eligible Product').first().json.productName }}\nPlatform: Instagram\nStatus: {{ $('Update Products Sheet').first().json['Posting Status'] }}\nDate: {{ $('Select Eligible Product').first().json.postingDate }}\nPost URL: {{ $('Update Products Sheet').first().json['Instagram Post URL'] }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "54d619b2-4161-41d3-b658-280cdc978a11",
+      "name": "Send Success Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5120,
+        320
+      ],
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (9 AM IST)": {
+      "main": [
+        [
+          {
+            "node": "Read Products Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Products Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Products Sheet": {
+      "main": [
+        [
+          {
+            "node": "Read Posting History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Posting History": {
+      "main": [
+        [
+          {
+            "node": "Select Eligible Product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Eligible Product": {
+      "main": [
+        [
+          {
+            "node": "IF Already Posted Today",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Already Posted Today": {
+      "main": [
+        [
+          {
+            "node": "Skip Duplicate Post",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Pending Execution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Pending Execution": {
+      "main": [
+        [
+          {
+            "node": "Build Image & Caption Prompts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Image & Caption Prompts": {
+      "main": [
+        [
+          {
+            "node": "Generate AI Product Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate AI Product Image": {
+      "main": [
+        [
+          {
+            "node": "Validate Generated Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Generated Image": {
+      "main": [
+        [
+          {
+            "node": "Upload Image to Cloudinary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Image to Cloudinary": {
+      "main": [
+        [
+          {
+            "node": "Validate Cloudinary URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Cloudinary URL": {
+      "main": [
+        [
+          {
+            "node": "Generate AI Caption & Hashtags",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate AI Caption & Hashtags": {
+      "main": [
+        [
+          {
+            "node": "Parse & Validate AI Caption",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Validate AI Caption": {
+      "main": [
+        [
+          {
+            "node": "IF Dry Run Mode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Dry Run Mode": {
+      "main": [
+        [
+          {
+            "node": "Simulate Instagram Publish",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Instagram Media Container",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simulate Instagram Publish": {
+      "main": [
+        [
+          {
+            "node": "Update Products Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Instagram Media Container": {
+      "main": [
+        [
+          {
+            "node": "Wait for Media Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Media Processing": {
+      "main": [
+        [
+          {
+            "node": "Check Media Processing Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Media Processing Status": {
+      "main": [
+        [
+          {
+            "node": "Publish Instagram Media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish Instagram Media": {
+      "main": [
+        [
+          {
+            "node": "Get Instagram Post Permalink",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Instagram Post Permalink": {
+      "main": [
+        [
+          {
+            "node": "Format Live Publish Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Live Publish Result": {
+      "main": [
+        [
+          {
+            "node": "Update Products Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Products Sheet": {
+      "main": [
+        [
+          {
+            "node": "Update Posting History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Posting History": {
+      "main": [
+        [
+          {
+            "node": "Send Success Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "tags": [
+    {
+      "name": "AquaPure"
+    },
+    {
+      "name": "Instagram"
+    }
+  ]
+}
